@@ -1,9 +1,5 @@
 import Groq from 'groq-sdk';
-import dotenv from 'dotenv';
 import { SYSTEM_PERSONA_PROMPT, generateDynamicChatGPTResponse } from '../src/constants/aiAssistantKnowledge';
-
-dotenv.config();
-dotenv.config({ path: '.env.local' });
 
 const rateLimitMap = new Map<string, number[]>();
 const RATE_LIMIT_MAX = 15;
