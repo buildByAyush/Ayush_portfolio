@@ -61,7 +61,7 @@ app.post('/api/chat', async (req, res) => {
     const formattedHistory = (history || []).map((h: any) => ({
       role: h.role || (h.sender === 'user' ? 'user' : 'assistant'),
       content: h.content || h.text || ''
-    })).filter((item: any) => item.content.trim().length > 0);
+    })).filter((item: any) => item.content && item.content.trim().length > 0);
 
     const groqApiKey = process.env.GROQ_API_KEY;
 
@@ -94,21 +94,22 @@ app.post('/api/chat', async (req, res) => {
         res.write('data: [DONE]\n\n');
         return res.end();
       } catch (err: any) {
+        console.warn('Groq SDK streaming failed, using fallback:', err.message || err);
+        if (res.headersSent) {
+          return res.end();
+        }
         if (err?.status === 429) {
           return res.status(429).json({ 
             error: 'Rate limit reached on Groq API', 
             reply: "Aria's taking a short breather (rate limit). Please try again in a minute!" 
           });
         }
-        console.warn('Groq SDK streaming failed, using fallback:', err.message || err);
       }
-    } else {
-      console.warn('⚠️ GROQ_API_KEY environment variable is not set or placeholder.');
     }
 
     // 4. Fallback to Gemini API if available
     const geminiApiKey = process.env.GEMINI_API_KEY;
-    if (geminiApiKey && geminiApiKey.trim()) {
+    if (!res.headersSent && geminiApiKey && geminiApiKey.trim()) {
       try {
         const ai = new GoogleGenAI({ apiKey: geminiApiKey.trim() });
         const historyText = formattedHistory.map((h: any) => `${h.role.toUpperCase()}: ${h.content}`).join('\n');
@@ -128,14 +129,18 @@ app.post('/api/chat', async (req, res) => {
       }
     }
 
-    // 5. High-precision dynamic engine fallback (guaranteed response)
-    const reply = generateDynamicChatGPTResponse(message, formattedHistory);
-    return res.json({ reply });
+    // 5. Guaranteed dynamic engine fallback
+    if (!res.headersSent) {
+      const reply = generateDynamicChatGPTResponse(message, formattedHistory);
+      return res.json({ reply });
+    }
 
   } catch (error: any) {
     console.error('Error in /api/chat endpoint:', error);
-    const reply = generateDynamicChatGPTResponse(req.body?.message || '');
-    return res.json({ reply });
+    if (!res.headersSent) {
+      const reply = generateDynamicChatGPTResponse(req.body?.message || '');
+      return res.json({ reply });
+    }
   }
 });
 

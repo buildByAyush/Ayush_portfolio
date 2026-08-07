@@ -45,7 +45,7 @@ export default async function handler(req: any, res: any) {
     const formattedHistory = (history || []).map((h: any) => ({
       role: h.role || (h.sender === 'user' ? 'user' : 'assistant'),
       content: h.content || h.text || ''
-    })).filter((item: any) => item.content.trim().length > 0);
+    })).filter((item: any) => item.content && item.content.trim().length > 0);
 
     // 3. Groq SDK Streaming (llama-3.3-70b-versatile)
     const groqApiKey = process.env.GROQ_API_KEY;
@@ -78,23 +78,30 @@ export default async function handler(req: any, res: any) {
         res.write('data: [DONE]\n\n');
         return res.end();
       } catch (err: any) {
+        console.warn('Groq SDK streaming failed on Vercel:', err.message || err);
+        if (res.headersSent) {
+          return res.end();
+        }
         if (err?.status === 429) {
           return res.status(429).json({ 
             error: 'Rate limit reached on Groq API', 
             reply: "Aria's taking a short breather (rate limit). Please try again in a minute!" 
           });
         }
-        console.warn('Groq SDK streaming error in Vercel function:', err.message || err);
       }
     }
 
-    // 4. Fallback engine
-    const reply = generateDynamicChatGPTResponse(message, formattedHistory);
-    return res.json({ reply });
+    // 4. Robust fallback engine (guaranteed answer even if Groq key is pending in Vercel settings)
+    if (!res.headersSent) {
+      const reply = generateDynamicChatGPTResponse(message, formattedHistory);
+      return res.json({ reply });
+    }
 
   } catch (error: any) {
     console.error('Vercel serverless error in /api/chat:', error);
-    const reply = generateDynamicChatGPTResponse(req.body?.message || '');
-    return res.json({ reply });
+    if (!res.headersSent) {
+      const reply = generateDynamicChatGPTResponse(req.body?.message || '');
+      return res.json({ reply });
+    }
   }
 }
