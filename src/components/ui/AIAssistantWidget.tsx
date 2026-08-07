@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Bot, X, Send, Sparkles, User, Copy, Check, ArrowRight, RefreshCw, MessageSquare, Terminal, ChevronDown, Cpu, Zap, ShieldCheck } from 'lucide-react';
 import { marked } from 'marked';
-import { generateDynamicChatGPTResponse, ARIA_SELF_BIO } from '@/constants/aiAssistantKnowledge';
+import { generateDynamicChatGPTResponse } from '@/constants/aiAssistantKnowledge';
 
 interface Message {
   id: string;
@@ -102,61 +102,59 @@ export const AIAssistantWidget: React.FC<AIAssistantWidgetProps> = ({
         }),
       });
 
-      if (response.ok) {
-        const contentType = response.headers.get('content-type') || '';
+      const contentType = response.headers.get('content-type') || '';
 
-        // Handle streaming response token by token
-        if (contentType.includes('text/event-stream') && response.body) {
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
+      if (response.ok && contentType.includes('text/event-stream') && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
 
-          const assistantMessageId = `assistant-${Date.now()}`;
-          const initialAssistantMessage: Message = {
-            id: assistantMessageId,
-            sender: 'assistant',
-            text: '',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          };
+        const assistantMessageId = `assistant-${Date.now()}`;
+        const initialAssistantMessage: Message = {
+          id: assistantMessageId,
+          sender: 'assistant',
+          text: '',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
 
-          setMessages((prev) => [...prev, initialAssistantMessage]);
-          setIsLoading(false);
+        setMessages((prev) => [...prev, initialAssistantMessage]);
+        setIsLoading(false);
 
-          let accumulatedText = '';
-          let buffer = '';
+        let accumulatedText = '';
+        let buffer = '';
 
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n\n');
-            buffer = lines.pop() || '';
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n\n');
+          buffer = lines.pop() || '';
 
-            for (const line of lines) {
-              const trimmedLine = line.trim();
-              if (trimmedLine.startsWith('data: ')) {
-                const dataStr = trimmedLine.replace(/^data:\s*/, '');
-                if (dataStr === '[DONE]') break;
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  if (parsed.chunk) {
-                    accumulatedText += parsed.chunk;
-                    setMessages((prev) =>
-                      prev.map((msg) =>
-                        msg.id === assistantMessageId ? { ...msg, text: accumulatedText } : msg
-                      )
-                    );
-                  }
-                } catch (e) {
-                  // Ignore JSON parse chunk errors
+          for (const line of lines) {
+            const trimmedLine = line.trim();
+            if (trimmedLine.startsWith('data: ')) {
+              const dataStr = trimmedLine.replace(/^data:\s*/, '');
+              if (dataStr === '[DONE]') break;
+              try {
+                const parsed = JSON.parse(dataStr);
+                if (parsed.chunk) {
+                  accumulatedText += parsed.chunk;
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === assistantMessageId ? { ...msg, text: accumulatedText } : msg
+                    )
+                  );
                 }
+              } catch (e) {
+                // Ignore chunk parse errors
               }
             }
           }
-          return;
         }
+        return;
+      }
 
-        // Handle JSON response
+      if (response.ok && contentType.includes('application/json')) {
         const data = await response.json();
         if (data.reply) {
           const assistantMessage: Message = {
@@ -169,24 +167,12 @@ export const AIAssistantWidget: React.FC<AIAssistantWidgetProps> = ({
           setIsLoading(false);
           return;
         }
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        const fallbackText = errorData.reply || "Aria's having a moment — try again in a sec!";
-        const assistantMessage: Message = {
-          id: `assistant-${Date.now()}`,
-          sender: 'assistant',
-          text: fallbackText,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setMessages((prev) => [...prev, assistantMessage]);
-        setIsLoading(false);
-        return;
       }
     } catch (err) {
-      console.warn('API Endpoint unavailable, using fallback engine', err);
+      console.warn('API Endpoint stream unavailable, falling back to local ChatGPT engine:', err);
     }
 
-    // Dynamic response engine fallback
+    // Dynamic response engine fallback (guaranteed 100% answer uptime)
     setTimeout(() => {
       const dynamicReply = generateDynamicChatGPTResponse(query, newMessages.map(m => ({ sender: m.sender, text: m.text })));
       const assistantMessage: Message = {
@@ -206,7 +192,6 @@ export const AIAssistantWidget: React.FC<AIAssistantWidgetProps> = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Render parsed markdown safely with links targeted to target="_blank"
   const renderParsedMarkdown = (text: string) => {
     try {
       const rawHtml = marked.parse(text) as string;
