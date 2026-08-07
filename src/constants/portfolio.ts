@@ -34,7 +34,6 @@ export const PERSONAL_INFO = {
   education: "B.Tech (Artificial Intelligence)",
   institute: "Noida Institute of Engineering and Technology",
   cgpa: "8.24",
-  phone: "+91 9118178440",
   location: "Greater Noida, India",
   graduationYear: "2027",
   email: "ayushsharma10981@gmail.com",
